@@ -304,7 +304,10 @@ data "aws_iam_policy_document" "permissions" {
       "arn:aws:ssm:eu-west-2:${var.management_account_id}:parameter/transit-gateway/*",
       # Current account paths
       "arn:aws:ssm:eu-west-2:${data.aws_caller_identity.read_current_account.account_id}:parameter/organizations/*",
-      "arn:aws:ssm:eu-west-2:${data.aws_caller_identity.read_current_account.account_id}:parameter/transit-gateway/*"
+      "arn:aws:ssm:eu-west-2:${data.aws_caller_identity.read_current_account.account_id}:parameter/transit-gateway/*",
+      # App runtime config (e.g. a database hostname) that External Secrets
+      # Operator syncs into the cluster. Current account only.
+      "arn:aws:ssm:eu-west-2:${data.aws_caller_identity.read_current_account.account_id}:parameter/apps/*"
     ]
   }
 
