@@ -1,4 +1,4 @@
-########################################################################################
+#######################################################################
 # Account: Network
 # This account holds the "egress" Virtual Private Cloud (VPC), the
 # Transit Gateway (TGW), and the Network Address Translation (NAT)
