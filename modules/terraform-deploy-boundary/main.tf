@@ -125,7 +125,9 @@ data "aws_iam_policy_document" "terraform_deploy_boundary" {
   # Matches modules/github-oidc-roles' own SSMParameterStore scope exactly:
   # the management account's /organizations/* and /transit-gateway/* SSM
   # (Systems Manager) parameter paths, plus this account's own copies of
-  # the same two trees.
+  # the same two trees, plus this account's own /apps/* tree (app runtime
+  # config, e.g. a database hostname, that External Secrets Operator
+  # syncs into the cluster — never in the management account).
   statement {
     sid    = "SSMOrganizationsAndTgwParameters"
     effect = "Allow"
@@ -144,6 +146,7 @@ data "aws_iam_policy_document" "terraform_deploy_boundary" {
       "arn:aws:ssm:eu-west-2:${var.management_account_id}:parameter/transit-gateway/*",
       "arn:aws:ssm:eu-west-2:${data.aws_caller_identity.current.account_id}:parameter/organizations/*",
       "arn:aws:ssm:eu-west-2:${data.aws_caller_identity.current.account_id}:parameter/transit-gateway/*",
+      "arn:aws:ssm:eu-west-2:${data.aws_caller_identity.current.account_id}:parameter/apps/*",
     ]
   }
 

@@ -631,6 +631,85 @@ module "event_network_hub_pod_identity" {
   depends_on = [module.eks]
 }
 
+# ========================================================================
+# Hands event-network-hub's database address and password-secret ARN to
+# the cluster without anyone copying `terraform output` into
+# Platform-Gitops. Terraform writes both here under fixed names; External
+# Secrets Operator (Platform-Gitops, platform/external-secrets) reads them
+# and creates a Kubernetes Secret that the backend loads as DB_HOST and
+# DB_SECRET_ARN. When the database is recreated, the secret ARN changes
+# (RDS gives it a random suffix): Terraform updates the parameter and ESO
+# picks it up on its next refresh, with no Git change.
+#
+# The password itself is never here. The backend still fetches it from
+# Secrets Manager at connect time, so RDS's automatic rotation keeps
+# working without a restart.
+#
+# String, not SecureString: neither value is a secret (an address and the
+# location of a secret), and SecureString would add a KMS dependency for
+# both TerraformDeploy and ESO for no security benefit.
+# ========================================================================
+locals {
+  event_network_hub_ssm_prefix = "/apps/event-network-hub/development"
+}
+
+resource "aws_ssm_parameter" "event_network_hub_db_host" {
+  # checkov:skip=CKV2_AWS_34:Not a secret, a database hostname. The password stays in the RDS-managed Secrets Manager secret.
+  count = var.networking_enabled && var.eks_enabled ? 1 : 0
+
+  name        = "${local.event_network_hub_ssm_prefix}/db_host"
+  description = "event-network-hub's RDS hostname. Synced into the cluster by External Secrets Operator."
+  type        = "String"
+  value       = module.rds_event_network_hub[0].db_instance_address
+
+  tags = var.tags
+}
+
+resource "aws_ssm_parameter" "event_network_hub_db_secret_arn" {
+  # checkov:skip=CKV2_AWS_34:Not a secret, the ARN of the RDS-managed password secret. The password itself is never stored here.
+  count = var.networking_enabled && var.eks_enabled ? 1 : 0
+
+  name        = "${local.event_network_hub_ssm_prefix}/db_secret_arn"
+  description = "ARN of event-network-hub's RDS-managed master password secret. Synced into the cluster by External Secrets Operator."
+  type        = "String"
+  value       = module.rds_event_network_hub[0].master_user_secret_arn
+
+  tags = var.tags
+}
+
+# ========================================================================
+# External Secrets Operator's own AWS identity. ESO is a cluster-wide
+# controller, so it gets read-only access to this account's /apps/* tree
+# (app runtime config) and nothing else: no Secrets Manager, no write.
+# An app that needs a value synced only has to put it under /apps/<app>/.
+#
+# namespace/service_account must match the ESO Helm release in
+# Platform-Gitops (platform/external-secrets). "external-secrets" is the
+# chart's default for both.
+# ========================================================================
+module "external_secrets_pod_identity" {
+  count = var.networking_enabled && var.eks_enabled ? 1 : 0
+
+  source = "../../modules/app-pod-identity"
+
+  name            = "external-secrets-pod-identity"
+  cluster_name    = module.eks[0].cluster_name
+  namespace       = "external-secrets"
+  service_account = "external-secrets"
+
+  policy_statements = [
+    {
+      sid       = "ReadAppParameters"
+      actions   = ["ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath"]
+      resources = ["arn:aws:ssm:eu-west-2:${nonsensitive(data.aws_ssm_parameter.development_account_id.value)}:parameter/apps/*"]
+    },
+  ]
+
+  tags = var.tags
+
+  depends_on = [module.eks]
+}
+
 # Uploaded workbooks and generated PDFs. No expiration: the app's database
 # points at these objects, so expiring them would leave broken documents.
 # force_destroy stays true — this is development, and pausing the cluster
