@@ -31,8 +31,13 @@
 # ======================================================================================
 
 resource "aws_security_group" "rds" {
-  name        = "${var.identifier}-rds"
-  description = "Allows Postgres (5432) only from this cluster's own EKS node security group — no broader CIDR."
+  name = "${var.identifier}-rds"
+  # EC2 only accepts a-z A-Z 0-9 space ._-:/()#,@[]+=&;{}!$* in a security
+  # group (and rule) description - no em dashes, no apostrophes, nothing
+  # non-ASCII, or CreateSecurityGroup fails at apply time (plan and
+  # validate won't catch it). Also ForceNew: editing it later replaces
+  # the group.
+  description = "Allows Postgres (5432) only from the EKS cluster node security group - no broader CIDR."
   vpc_id      = var.vpc_id
 
   ingress {
