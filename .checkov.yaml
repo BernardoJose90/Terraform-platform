@@ -282,7 +282,7 @@ skip-check:
   # Real finding, accepted for development's throwaway RDS
   # ───────────────────────────────────────────────────────────────────────────
   #
-  # The 5 checks below all flag the same resource:
+  # The 6 checks below all flag the same resource:
   #   module.rds_event_network_hub[0] -> terraform-aws-modules/rds/aws ->
   #   db_instance submodule -> aws_db_instance.this
   # (development's event-network-hub Postgres, via modules/rds).
@@ -318,6 +318,18 @@ skip-check:
   # modules/rds). For a short-lived test database they're extra
   # CloudWatch cost with little to troubleshoot. Accepted for now.
   #
+  # CKV2_AWS_30 — "Postgres RDS should have query logging enabled". Found
+  # by the resolved-plan scan, the first time development's RDS was in a
+  # real plan (eks_enabled = true). It wants a DB parameter group setting
+  # log_statement / log_min_duration_statement; modules/rds sets
+  # create_db_parameter_group = false, so the instance uses AWS's default
+  # group, with no query logging. Same reasoning as CKV_AWS_129 above:
+  # observability for a throwaway test database, and without the log
+  # exports CKV_AWS_129 is about, those logs wouldn't even reach
+  # CloudWatch. (The same plan scan's other two RDS findings,
+  # CKV_AWS_211 and CKV_AWS_161, were fixed in modules/rds instead, not
+  # skipped.)
+  #
   # Important: skip-check applies to the whole repo, not just this one
   # instance. The resource lives inside an external module, so it can't be
   # skipped on that one resource with an inline #checkov:skip comment. So
@@ -326,14 +338,16 @@ skip-check:
   # Before that happens, the real fix is to: set multi_az and
   # deletion_protection = true in that caller, and add monitoring_interval
   # (+ create_monitoring_role), enabled_cloudwatch_logs_exports
-  # (["postgresql", "upgrade"]) and performance_insights_enabled to
-  # modules/rds (baked in or as variables), then remove these 5 skips.
-  # Checkov won't catch it for you while they're in place.
+  # (["postgresql", "upgrade"]), performance_insights_enabled and a DB
+  # parameter group with query logging to modules/rds (baked in or as
+  # variables), then remove these 6 skips. Checkov won't catch it for you
+  # while they're in place.
   - CKV_AWS_157
   - CKV_AWS_293
   - CKV_AWS_118
   - CKV_AWS_129
   - CKV_AWS_353
+  - CKV2_AWS_30
 
 
   # CKV_AWS_79 — "Ensure Instance Metadata Service Version 1 is not
