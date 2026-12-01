@@ -13,6 +13,8 @@
 #     file. Given both of this org's Terraform repos are public, a
 #     plain `password` input isn't optional here.
 #   - storage_encrypted = true.
+#   - ca_cert_identifier pinned and iam_database_authentication_enabled
+#     = true (see the comments on each below).
 #   - publicly_accessible = false. This instance is only ever reachable
 #     from inside the VPC, via the security group below — never the
 #     internet, regardless of how the EKS cluster's own public endpoint
@@ -70,6 +72,22 @@ module "db" {
   allocated_storage = var.allocated_storage
 
   storage_encrypted = true
+
+  # Pin the server certificate's CA explicitly instead of leaving it to
+  # whatever AWS's region default is at create time (Checkov CKV_AWS_211).
+  # rds-ca-rsa2048-g1 is AWS's current default for new instances anyway,
+  # so this changes nothing in practice; it just makes the choice visible
+  # and reviewable. Changing it on an existing instance restarts it.
+  ca_cert_identifier = "rds-ca-rsa2048-g1"
+
+  # Allows IAM database authentication alongside the managed password
+  # (Checkov CKV_AWS_161). It only ALLOWS it: the app keeps connecting
+  # with the Secrets Manager password, and nothing can log in via IAM
+  # until a database user is granted rds_iam AND an IAM principal is
+  # given rds-db:connect. It's here so moving the app to Pod Identity ->
+  # IAM auth later (no long-lived password at all) needs no change to
+  # the instance.
+  iam_database_authentication_enabled = true
 
   multi_az               = var.multi_az
   publicly_accessible    = false
