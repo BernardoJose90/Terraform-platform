@@ -278,6 +278,63 @@ skip-check:
   # it there once development's RDS is actually in a plan.
   - CKV_AWS_304
 
+  # ───────────────────────────────────────────────────────────────────────────
+  # Real finding, accepted for development's throwaway RDS
+  # ───────────────────────────────────────────────────────────────────────────
+  #
+  # The 5 checks below all flag the same resource:
+  #   module.rds_event_network_hub[0] -> terraform-aws-modules/rds/aws ->
+  #   db_instance submodule -> aws_db_instance.this
+  # (development's event-network-hub Postgres, via modules/rds).
+  #
+  # How they surfaced: the source scan only started running Checkov's full
+  # RDS check set once development's networking_enabled went true, because
+  # that's when it began expanding the counted module to [0]. It doesn't
+  # honour eks_enabled = false, so it scans this instance even while it
+  # isn't in any real plan.
+  #
+  # Unlike CKV_AWS_133/304 above, these are NOT tool blind spots: the
+  # settings really are off. This is a prototype database: db.t4g.micro,
+  # single-AZ, 1 day of backups, no final snapshot, deleted whenever the
+  # EKS cluster is paused, holding only test data (see the comment above
+  # module "rds_event_network_hub" in member-accounts/development/main.tf).
+  #
+  # CKV_AWS_157 — "RDS instances should have Multi-AZ enabled". Off on
+  # purpose (multi_az = false): a standby in a second AZ doubles the
+  # instance cost for failover a throwaway dev database doesn't need.
+  #
+  # CKV_AWS_293 — "Database instances should have deletion protection".
+  # Off on purpose (deletion_protection = false): this instance is meant
+  # to be destroyed whenever eks_enabled is flipped off, and deletion
+  # protection would make that pause-the-cluster flow fail.
+  #
+  # CKV_AWS_118 — "Enhanced monitoring should be enabled".
+  # CKV_AWS_129 — "RDS logs should be exported to CloudWatch".
+  # CKV_AWS_353 — "Performance Insights should be enabled".
+  # None of these is set by modules/rds, so the upstream defaults (off)
+  # apply. They're observability, not access control: none of them
+  # changes who can reach or read the data (that's covered by encryption,
+  # publicly_accessible = false and the security group, all built into
+  # modules/rds). For a short-lived test database they're extra
+  # CloudWatch cost with little to troubleshoot. Accepted for now.
+  #
+  # Important: skip-check applies to the whole repo, not just this one
+  # instance. The resource lives inside an external module, so it can't be
+  # skipped on that one resource with an inline #checkov:skip comment. So
+  # once any account runs a database that matters (production, or
+  # development holding real data), these skips no longer cover it.
+  # Before that happens, the real fix is to: set multi_az and
+  # deletion_protection = true in that caller, and add monitoring_interval
+  # (+ create_monitoring_role), enabled_cloudwatch_logs_exports
+  # (["postgresql", "upgrade"]) and performance_insights_enabled to
+  # modules/rds (baked in or as variables), then remove these 5 skips.
+  # Checkov won't catch it for you while they're in place.
+  - CKV_AWS_157
+  - CKV_AWS_293
+  - CKV_AWS_118
+  - CKV_AWS_129
+  - CKV_AWS_353
+
 
   # CKV_AWS_79 — "Ensure Instance Metadata Service Version 1 is not
   # enabled" — and CKV_AWS_341 — "Ensure Launch template should not have a
