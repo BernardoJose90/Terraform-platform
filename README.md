@@ -434,7 +434,9 @@ All workflows in [.github/workflows/](.github/workflows/) authenticate via GitHu
 
 **A read-only LLM agent that explains CI failures.** When a Terraform plan or apply fails, Claude reads the error logs *and* the repo to find the actual code involved. It works like a person debugging: it reads the error, opens the file it points to, follows it into the module and checks related spots, then writes up what went wrong. It decides which files to read on its own; it isn't a fixed script. It can only read: no commands, no file changes, no AWS, and it doesn't post anything itself. The result is unverified advice for a human to read. It never blocks a merge or fixes anything.
 
-`.github/workflows/ai-diagnose.yml` fires after `deploy-plan.yaml` finishes with `conclusion: failure`. It posts a best-effort diagnosis as a PR comment: TL;DR, what failed, root cause, suggested fix and confidence. The comment is prose only, never a patch, with per-section length caps. Claude reads the failed-step logs **and the PR's Terraform source**, so it can name the exact file and line. It has **file-reading tools only** (`--tools "Read,Grep,Glob"`) and a hard `--max-turns 20` cap; no shell, writes, network or AWS.
+`.github/workflows/ai-diagnose.yml` fires after `deploy-plan.yaml` finishes with `conclusion: failure`. It posts a best-effort diagnosis as a PR comment: TL;DR, what failed, root cause, suggested fix and confidence. The comment is prose only, never a patch, with per-section length caps. Claude reads the failed-step logs **and the PR's Terraform source**, so it can name the exact file and line. It also gets the **PR's diff against its base**, so it knows what the PR changed. The diff is built by a plain shell step (SHAs passed via `env:` and checked as hex, `--no-ext-diff --no-textconv`, capped at 30000 bytes), never by Claude, and is marked as untrusted in the prompt. It has **file-reading tools only** (`--tools "Read,Grep,Glob"`) and a hard `--max-turns 20` cap; no shell, writes, network or AWS.
+
+The log excerpt starts 20 lines before Terraform's first `Error: ` line (falling back to any "error" match) and is capped at 40000 bytes from there, so later output can't push the real error out.
 
 **Two jobs, so the untrusted input never meets a write token:**
 
@@ -466,7 +468,21 @@ All workflows in [.github/workflows/](.github/workflows/) authenticate via GitHu
 - **Single checkout.** Apply runs after merge, so the commit is already reviewed and the prompt and code come from one checkout of `head_sha`. The PR is found from the pushed commit (`listPullRequestsAssociatedWithCommit`). A manual apply, or an untraceable push, has no PR, so the diagnosis goes to the run's step summary instead.
 - **Never suggest retrying.** An apply failure can leave AWS partly changed. The prompt requires a "Partial-state risk" section, flags the log signals that mean a retry could apply an unreviewed plan (`Saved plan is stale`, `Out of retry attempts`), and forbids proposing a re-run as a fix. It also knows about `apply-network-last`, so a skipped network job on a teardown is explained correctly.
 
+- **Diff of the merged commit.** Instead of a PR-vs-base diff, it gets the merged commit against its first parent (`HEAD^1..HEAD`), which is the whole PR for merge and squash merges.
+
 **Setup:** shares the `CLAUDE_CODE_OAUTH_TOKEN` secret with `ai-diagnose.yml`.
+
+### Testing prompt changes
+
+Before merging a change to `prompts/` or the diagnosis workflows, re-run a few past failures through it and compare the output to what the agent said before. This is a manual process on purpose:
+
+- **Keep the test cases out of this repo.** It's public, and real CI logs contain account IDs, ARNs and state paths. Store 5–10 past failures (log excerpt, the commit SHA it ran on, and what the right diagnosis was) somewhere private, or redact them first.
+- **Run them locally, not in CI.** A workflow that runs them would put `CLAUDE_CODE_OAUTH_TOKEN` in reach of PR code. Locally, check out the commit, then run the same command the workflow does, from the repo root:
+  ```bash
+  claude -p "$(cat combined_prompt.txt)" --tools "Read,Grep,Glob" --max-turns 20 --output-format text
+  ```
+  where `combined_prompt.txt` is the prompt, `.checkov.yaml`, log excerpt and diff, assembled the same way as the workflow's "Run diagnosis" step.
+- **Check:** did it find the same root cause, name the right file, and keep its confidence honest? A change that fixes one case but gets another wrong isn't ready to merge.
 
 ---
 
