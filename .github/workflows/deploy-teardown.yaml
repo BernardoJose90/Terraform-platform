@@ -304,8 +304,10 @@ jobs:
           # PLUS the deploy role's EdgeIngressAccess policy (iam-supplemental.tf):
           # it's part of the deploy role, and destroying it alongside the edge
           # ALB could remove the permission the ALB's own destroy needs.
+          # PLUS the edge certificate (edge.tf): free, and a recreated one
+          # needs new validation records copied into production/development.
           # Keep in sync with exclude_pattern_for() in scripts/teardown.sh.
-          EXCLUDE_RE='^module\.github-oidc-roles(\.|$)|^module\.tgw_spoke_wiring_(production|development)(\.|$)|^aws_iam_role_policy\.terraform_deploy_edge_ingress$'
+          EXCLUDE_RE='^module\.github-oidc-roles(\.|$)|^module\.tgw_spoke_wiring_(production|development)(\.|$)|^aws_iam_role_policy\.terraform_deploy_edge_ingress$|^aws_acm_certificate\.edge$'
 
           TARGETS=$(terraform state list | grep -v '^data\.' | grep -v -E "$EXCLUDE_RE" || true)
 

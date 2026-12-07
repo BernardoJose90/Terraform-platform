@@ -145,8 +145,9 @@ profile_for() {
 exclude_pattern_for() {
   case "$1" in
     network)
-      # EdgeIngressAccess: see the tier 2 step in deploy-teardown.yaml.
-      echo '^module\.github-oidc-roles(\.|$)|^module\.tgw_spoke_wiring_(production|development)(\.|$)|^aws_iam_role_policy\.terraform_deploy_edge_ingress$'
+      # EdgeIngressAccess and the edge certificate: see the tier 2 step in
+      # deploy-teardown.yaml.
+      echo '^module\.github-oidc-roles(\.|$)|^module\.tgw_spoke_wiring_(production|development)(\.|$)|^aws_iam_role_policy\.terraform_deploy_edge_ingress$|^aws_acm_certificate\.edge$'
       ;;
     development)
       # Preview DNS chain: see the tier 1 step in deploy-teardown.yaml.
