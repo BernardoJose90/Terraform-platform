@@ -96,6 +96,12 @@ variable "enable_rds" {
   default     = false
 }
 
+variable "enable_dns" {
+  description = "Turns on the Route53 hosted zone/record and ACM certificate permissions. Set this to true only for an account whose Terraform manages DNS — currently development (the preview.<domain> zone and its wildcard certificate) and production (the root zone's delegation record for preview)."
+  type        = bool
+  default     = false
+}
+
 variable "manage_named_roles" {
   description = <<-EOT
     Names — not Amazon Resource Names (ARNs); this account's own account

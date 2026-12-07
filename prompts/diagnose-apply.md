@@ -118,12 +118,32 @@ the code.
   (`module.terraform_deploy_boundary`, from `modules/terraform-deploy-
   boundary`), separate from `module.github-oidc-roles`'s identity policy:**
   this caps what `TerraformDeploy`'s shared, wide policy is actually
-  *usable* for in that one account, via `enable_vpc_networking` /
-  `enable_eks` / `enable_ram_sharing` / `enable_sso_management` /
-  `manage_named_roles` toggles set per account. AWS evaluates the
-  *intersection* of the identity policy and the boundary — an
-  `AccessDenied` can come from either one, and AWS's own error text does
-  not say which.
+  *usable* for in that one account, via per-account toggles: the
+  `enable_*` flags (`enable_vpc_networking`, `enable_eks`,
+  `enable_ram_sharing`, `enable_sso_management`, `enable_ecr`,
+  `enable_s3`, `enable_rds`, `enable_dns`) plus `manage_named_roles`. That
+  list drifts as toggles are added; the authoritative one is the variables
+  in `modules/terraform-deploy-boundary/variables.tf`, so read that file
+  instead of relying on this summary. AWS evaluates the *intersection* of
+  the identity policy and the boundary — an `AccessDenied` can come from
+  either one, and AWS's own error text does not say which.
+- **CI can never change the boundary itself — a boundary change has to be
+  applied by hand first, with `scripts/apply-boundary.sh`.** The boundary
+  grants `TerraformDeploy` read-only access to its own
+  `TerraformDeployPermissionsBoundary` policy, so a CI apply that tries to
+  update it fails with `AccessDenied` on `iam:CreatePolicyVersion` (or
+  another write action) against that policy. That is the guardrail working,
+  not a missing permission to add. The intended order is: run
+  `scripts/apply-boundary.sh <account>` (SSO AdministratorAccess, an
+  identity the boundary doesn't cap) from the PR branch, then merge. A
+  related symptom of the same skipped step: the PR also starts using a new
+  AWS service whose `enable_*` toggle it just turned on (e.g. `enable_dns`
+  for Route53/ACM), and the apply fails with `AccessDenied` on that
+  service's actions, because the boundary in AWS is still the old one. For
+  both, the fix is running that script for the affected account. The
+  `ManagementAccountBreakGlass` path described below does NOT help here:
+  it still assumes `TerraformDeploy`, which the boundary caps no matter
+  how it's assumed.
 - **A role modifying its own permissions boundary or its own inline policy
   is a self-referential bootstrap case, not a normal permissions gap.**
   Actions like `iam:PutRolePermissionsBoundary` or `iam:PutRolePolicy` on

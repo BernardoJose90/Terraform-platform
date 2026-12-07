@@ -147,6 +147,10 @@ module "terraform_deploy_boundary" {
   # module.prod_purpose_subnets below.
   enable_vpc_networking = true
 
+  # aws_route53_record.preview_delegation below. Changes this account's
+  # boundary, so it needs the break-glass apply before CI can create it.
+  enable_dns = true
+
   extra_assumable_role_arns = local.extra_assumable_role_arns
 }
 
@@ -364,4 +368,53 @@ module "prod_purpose_subnets" {
   # As with the route above, this module's own to_tgw routes can't
   # target the TGW until the attachment exists.
   depends_on = [module.tgw_attachment]
+}
+
+# ========================================================================
+# ROOT DOMAIN DNS — <root_domain>
+#
+# The authoritative zone for the whole domain. The domain's registration
+# (bought by hand in the Route53 console, outside Terraform) points its
+# nameservers at this zone: copy the root_zone_name_servers output into
+# Route53 > Registered domains > <domain> > Edit name servers, once.
+#
+# The registration was bought in the management account, which also
+# auto-created a zone there. That zone isn't used once the registration
+# points here, and is deleted by hand. The registration itself moves to
+# this account with "Transfer to another AWS account" when AWS allows it.
+# Neither the registration nor that zone is managed by Terraform.
+#
+# Not behind networking_enabled, and prevent_destroy: a recreated zone
+# gets 4 new nameservers, and the domain would stop resolving until the
+# registration is updated by hand.
+# ========================================================================
+resource "aws_route53_zone" "root" {
+  # checkov:skip=CKV2_AWS_38:DNSSEC not enabled yet. It needs a KMS key in us-east-1 and a DS record at the registrar; planned once production serves real traffic.
+  # checkov:skip=CKV2_AWS_39:No query logging yet. It needs a CloudWatch log group in us-east-1; planned with DNSSEC once production serves real traffic.
+  name    = var.root_domain
+  comment = "Root zone for ${var.root_domain}. Delegates preview.${var.root_domain} to the development account."
+  tags    = var.tags
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+# Hands preview.<root_domain> to development's hosted zone. Only an NS
+# record lives here: every preview host record is in development's zone,
+# so development never needs any access to this account.
+#
+# Created once preview_zone_name_servers is filled in (from development's
+# preview_zone_name_servers output), which is why development is applied
+# first.
+resource "aws_route53_record" "preview_delegation" {
+  count = length(var.preview_zone_name_servers) > 0 ? 1 : 0
+
+  zone_id = aws_route53_zone.root.zone_id
+  name    = "preview.${var.root_domain}"
+  type    = "NS"
+  # 1 hour rather than Route53's 2-day NS default, so a wrong nameserver
+  # list is fixable within the hour. Raise once it has been stable a while.
+  ttl     = 3600
+  records = var.preview_zone_name_servers
 }

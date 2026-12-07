@@ -669,6 +669,67 @@ data "aws_iam_policy_document" "permissions" {
     resources = ["arn:aws:secretsmanager:eu-west-2:${data.aws_caller_identity.read_current_account.account_id}:secret:rds!*"]
   }
 
+  # Public DNS: a hosted zone, its records, and ACM certificates validated
+  # through DNS — development's preview.<domain> zone + wildcard
+  # certificate, and production's delegation record for it. Domain
+  # registration (route53domains:*) is deliberately absent: the domain
+  # itself is bought and renewed by hand.
+  # The boundary only allows any of this where enable_dns is true.
+  #
+  # Reads use Get*/List*/Describe* (like ReadAppRds' rds:Describe*): the
+  # provider's refresh calls change between versions, and read-only
+  # wildcards can't modify anything. "*" because ListHostedZones*,
+  # GetChange and ACM's List* have no resource-level scoping.
+  statement {
+    sid    = "ReadDns"
+    effect = "Allow"
+    actions = [
+      "route53:Get*",
+      "route53:List*",
+      "acm:Describe*",
+      "acm:List*",
+    ]
+    resources = ["*"]
+  }
+
+  # CreateHostedZone and RequestCertificate are the only two that can't be
+  # scoped to a resource (the zone/certificate doesn't exist yet).
+  statement {
+    sid    = "CreateDns"
+    effect = "Allow"
+    actions = [
+      "route53:CreateHostedZone",
+      "acm:RequestCertificate",
+    ]
+    resources = ["*"]
+  }
+
+  # Everything after creation is scoped: hosted zones (global, so no
+  # region/account in the ARN — Route53 zone ARNs never carry one) and this
+  # account's own eu-west-2 certificates.
+  statement {
+    sid    = "ManageDns"
+    effect = "Allow"
+    actions = [
+      "route53:DeleteHostedZone",
+      "route53:UpdateHostedZoneComment",
+      "route53:ChangeResourceRecordSets",
+      "route53:ChangeTagsForResource",
+    ]
+    resources = ["arn:aws:route53:::hostedzone/*"]
+  }
+
+  statement {
+    sid    = "ManageCertificates"
+    effect = "Allow"
+    actions = [
+      "acm:DeleteCertificate",
+      "acm:AddTagsToCertificate",
+      "acm:RemoveTagsFromCertificate",
+    ]
+    resources = ["arn:aws:acm:eu-west-2:${data.aws_caller_identity.read_current_account.account_id}:certificate/*"]
+  }
+
   # force_destroy = true (modules/s3's dev setting) means destroying the
   # bucket first deletes every object and object version left in it.
   statement {

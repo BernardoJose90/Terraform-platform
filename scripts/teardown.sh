@@ -147,6 +147,13 @@ exclude_pattern_for() {
     network)
       echo '^module\.github-oidc-roles(\.|$)|^module\.tgw_spoke_wiring_(production|development)(\.|$)'
       ;;
+    development)
+      # Preview DNS chain: see the tier 1 step in deploy-teardown.yaml.
+      echo '^module\.github-oidc-roles(\.|$)|^aws_route53_zone\.preview$|^aws_acm_certificate\.preview_wildcard$|^aws_route53_record\.preview_cert_validation\['
+      ;;
+    production)
+      echo '^module\.github-oidc-roles(\.|$)|^aws_route53_zone\.root$|^aws_route53_record\.preview_delegation(\[|$)'
+      ;;
     security)
       echo '^module\.github-oidc-roles(\.|$)|^aws_identitystore_(user|group|group_membership)\.|^aws_ssoadmin_(permission_set|managed_policy_attachment)\.|^aws_ssoadmin_account_assignment\.|^aws_iam_role_policy\.terraform_deploy_sso_identity_center_access$'
       ;;

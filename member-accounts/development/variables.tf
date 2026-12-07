@@ -112,3 +112,8 @@ variable "eks_endpoint_public_access_cidrs" {
   type        = list(string)
   default     = []
 }
+
+variable "root_domain" {
+  description = "The platform's root domain, e.g. platformprojectsolutions.com. Its root zone is in the production account; this account hosts preview.<root_domain>."
+  type        = string
+}

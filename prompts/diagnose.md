@@ -88,9 +88,13 @@ the code.
   (`module.terraform_deploy_boundary`, from `modules/terraform-deploy-
   boundary`), separate from `module.github-oidc-roles`:** this caps what
   `TerraformDeploy`'s shared, wide policy is actually *usable* for in that
-  one account, via `enable_vpc_networking` / `enable_eks` /
-  `enable_ram_sharing` / `enable_sso_management` / `manage_named_roles`
-  toggles set per account.
+  one account, via per-account toggles: the `enable_*` flags
+  (`enable_vpc_networking`, `enable_eks`, `enable_ram_sharing`,
+  `enable_sso_management`, `enable_ecr`, `enable_s3`, `enable_rds`,
+  `enable_dns`) plus `manage_named_roles`. That
+  list drifts as toggles are added; the authoritative one is the variables
+  in `modules/terraform-deploy-boundary/variables.tf`, so read that file
+  instead of relying on this summary.
   AWS evaluates the *intersection* of the identity policy and the boundary
   — an `AccessDenied` can come from either one, and AWS's own error text
   does not say which. If a plan fails with `AccessDenied` on an action

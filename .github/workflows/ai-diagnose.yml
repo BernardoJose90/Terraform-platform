@@ -215,10 +215,12 @@ jobs:
 
       # ubuntu-latest doesn't ship the claude CLI. Pinned to a version
       # confirmed on the npm registry; bump deliberately, not via a floating
-      # tag. Keep this in sync with ai-diagnose-apply.yml's pin.
+      # tag. Keep this in sync with ai-diagnose-apply.yml's pin. Bump it
+      # together with --model below: a CLI older than the model doesn't
+      # know it (2.1.266 rejected claude-sonnet-5-5 as unrecognized).
       - name: Install Claude Code CLI
         if: steps.find-pr.outputs.pr_number != ''
-        run: npm install -g @anthropic-ai/claude-code@2.1.266
+        run: npm install -g @anthropic-ai/claude-code@2.1.337
 
       - name: Run diagnosis
         if: steps.find-pr.outputs.pr_number != ''
@@ -260,7 +262,7 @@ jobs:
           # PR's source and can't reach ./_trusted or the runner's home.
           cd code
           claude -p "$(cat "$RUNNER_TEMP/combined_prompt.txt")" \
-            --model claude-sonnet-5 \
+            --model claude-sonnet-5-5 \
             --tools "Read,Grep,Glob" \
             --max-turns 20 \
             --output-format text \

@@ -182,9 +182,26 @@ jobs:
         id: plan
         working-directory: ${{ matrix.working_directory }}
         run: |
-          # EXCLUDE_PATTERN — spokes: only module.github-oidc-roles. Keep in
-          # sync with exclude_pattern_for() in scripts/teardown.sh.
-          EXCLUDE_RE='^module\.github-oidc-roles(\.|$)'
+          # EXCLUDE_PATTERN — spokes: module.github-oidc-roles, plus the
+          # preview DNS chain. Development's preview zone is
+          # prevent_destroy-protected (targeting it would only guarantee a
+          # plan-time failure), and a recreated zone gets new nameservers
+          # that production's delegation record would no longer match. The
+          # certificate, its validation record, and production's root zone
+          # (also prevent_destroy) and delegation record stay with it: free
+          # or near-free, and not workload.
+          # Keep in sync with exclude_pattern_for() in scripts/teardown.sh.
+          case "${{ matrix.account }}" in
+            development)
+              EXCLUDE_RE='^module\.github-oidc-roles(\.|$)|^aws_route53_zone\.preview$|^aws_acm_certificate\.preview_wildcard$|^aws_route53_record\.preview_cert_validation\['
+              ;;
+            production)
+              EXCLUDE_RE='^module\.github-oidc-roles(\.|$)|^aws_route53_zone\.root$|^aws_route53_record\.preview_delegation(\[|$)'
+              ;;
+            *)
+              EXCLUDE_RE='^module\.github-oidc-roles(\.|$)'
+              ;;
+          esac
 
           TARGETS=$(terraform state list | grep -v '^data\.' | grep -v -E "$EXCLUDE_RE" || true)
 
