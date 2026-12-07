@@ -30,8 +30,11 @@ data "aws_iam_policy_document" "terraform_deploy_boundary" {
   # Deliberately no write access to this policy (its content or its
   # attachment) — if TerraformDeploy could edit or detach its own boundary,
   # the boundary wouldn't be a real ceiling on what it can do. Changing it
-  # requires the management account break-glass path, the same as every
-  # other account-security-relevant change.
+  # requires scripts/apply-boundary.sh (SSO AdministratorAccess, which this
+  # boundary doesn't cap), run before merging. The management account
+  # break-glass path does NOT work here: it still assumes TerraformDeploy,
+  # which this boundary caps however it's assumed (see that script's
+  # header).
   statement {
     sid    = "ReadOwnBoundaryPolicy"
     effect = "Allow"
