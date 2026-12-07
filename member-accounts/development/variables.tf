@@ -117,3 +117,17 @@ variable "root_domain" {
   description = "The platform's root domain, e.g. platformprojectsolutions.com. Its root zone is in the production account; this account hosts preview.<root_domain>."
   type        = string
 }
+
+variable "edge_cert_validation_preview" {
+  description = "The edge certificate's validation record for *.preview.<root_domain> (it goes in this account's preview zone): network's edge_certificate_validation_records output, the \"preview\" entry. null (the default) skips the record."
+  type = object({
+    name  = string
+    value = string
+  })
+  default = null
+
+  validation {
+    condition     = var.edge_cert_validation_preview == null || (startswith(var.edge_cert_validation_preview.name, "_") && endswith(trimsuffix(var.edge_cert_validation_preview.value, "."), ".acm-validations.aws"))
+    error_message = "Copy name and value exactly from network's edge_certificate_validation_records output: the name starts with \"_\" and the value ends in acm-validations.aws."
+  }
+}

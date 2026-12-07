@@ -17,3 +17,13 @@ preview_zone_name_servers = [
   "ns-1922.awsdns-48.co.uk",
   "ns-916.awsdns-50.net",
 ]
+
+# Edge certificate validation (network account, step 3 of
+# docs/central-ingress-design.md). After network's step-2 apply, run
+#   terraform -chdir=member-accounts/network output edge_certificate_validation_records
+# (or read it in the apply log) and paste the "root" entry here,
+# uncommented, within 72 hours. Leave commented to skip the record.
+# edge_cert_validation_root = {
+#   name  = "_xxxxxxxx.platformprojectsolutions.com."
+#   value = "_yyyyyyyy.zzzzzzzz.acm-validations.aws."
+# }
