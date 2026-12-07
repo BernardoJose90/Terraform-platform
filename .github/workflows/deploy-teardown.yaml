@@ -300,9 +300,12 @@ jobs:
         run: |
           # EXCLUDE_PATTERN — network: module.github-oidc-roles PLUS the two
           # spoke-wiring roles (prevent_destroy-protected; targeting them
-          # would only guarantee a plan-time failure, not destroy anything).
+          # would only guarantee a plan-time failure, not destroy anything)
+          # PLUS the deploy role's EdgeIngressAccess policy (iam-supplemental.tf):
+          # it's part of the deploy role, and destroying it alongside the edge
+          # ALB could remove the permission the ALB's own destroy needs.
           # Keep in sync with exclude_pattern_for() in scripts/teardown.sh.
-          EXCLUDE_RE='^module\.github-oidc-roles(\.|$)|^module\.tgw_spoke_wiring_(production|development)(\.|$)'
+          EXCLUDE_RE='^module\.github-oidc-roles(\.|$)|^module\.tgw_spoke_wiring_(production|development)(\.|$)|^aws_iam_role_policy\.terraform_deploy_edge_ingress$'
 
           TARGETS=$(terraform state list | grep -v '^data\.' | grep -v -E "$EXCLUDE_RE" || true)
 
