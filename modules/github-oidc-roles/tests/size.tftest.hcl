@@ -1,9 +1,22 @@
-# IAM caps the combined size of a role's inline policies at 10,240
-# characters (whitespace excluded). TerraformDeploy has one inline policy,
-# TerraformDeployPermissions, shared by every account, and it grows every
-# time a service is added (DNS, then load balancing and WAF for the edge
-# ALB, which brought it to 9,637: 603 to spare). Going over fails only at
-# apply time, so catch it here instead.
+# IAM caps ALL of a role's inline policies at 10,240 characters COMBINED
+# (whitespace excluded), not each policy on its own. TerraformDeploy's
+# inline policies are:
+#
+#   TerraformDeployPermissions  — this module, in every account  ~8,076
+#   SSOIdentityCenterAccess     — security only (iam-supplemental.tf) 1,390
+#   EdgeIngressAccess           — network only (iam-supplemental.tf)  1,234
+#
+# #430 measured only this module's policy (9,637, "fits") and missed
+# security's second policy: 9,600 + 1,390 went over the limit and
+# security's apply failed. So this test holds this module's policy to a
+# budget that leaves room for the largest per-account extra policy:
+#
+#   10,240 limit − 1,500 reserved for per-account policies = 8,740
+#
+# If an account's extra policy ever grows past 1,500, lower this budget to
+# match. If this module's policy needs to grow past the budget, move
+# statements only one account needs into that account's
+# iam-supplemental.tf instead.
 #
 # Same approach as modules/terraform-deploy-boundary/tests/size.tftest.hcl:
 # the real aws provider with fake credentials, because
@@ -31,7 +44,7 @@ override_data {
   }
 }
 
-run "deploy_policy_fits_iam_inline_limit" {
+run "deploy_policy_leaves_room_for_account_policies" {
   command = plan
 
   variables {
@@ -46,7 +59,7 @@ run "deploy_policy_fits_iam_inline_limit" {
   }
 
   assert {
-    condition     = length(replace(data.aws_iam_policy_document.permissions.minified_json, "/\\s/", "")) <= 10240
-    error_message = "TerraformDeployPermissions is over IAM's 10,240-character inline policy limit."
+    condition     = length(replace(data.aws_iam_policy_document.permissions.minified_json, "/\\s/", "")) <= 8740
+    error_message = "TerraformDeployPermissions is over its 8,740-character budget (10,240 combined inline limit minus 1,500 reserved for per-account policies such as security's SSOIdentityCenterAccess). See this file's header."
   }
 }

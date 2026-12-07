@@ -114,15 +114,19 @@ These were checked against the current code:
 Boundary changes can't be applied by CI. Use `scripts/apply-boundary.sh`
 (SSO AdministratorAccess) **before** merging each PR that changes a boundary.
 
-| Account | Boundary change | Deploy role (`modules/github-oidc-roles`, shared) |
+| Account | Boundary change | Deploy role |
 |---|---|---|
-| network | `enable_dns = true` (for `acm:*`); `enable_s3 = true` (ALB access-log bucket, named `*-network`); `extra_policy_json` with `elasticloadbalancing:*`, `wafv2:*`, the ELB service-linked role and SSM `/edge/*`; add `LbcTargetRegistrationDevelopment` / `…Production` to `manage_named_roles` | New statements `ReadLoadBalancingAndWaf`, `ManageLoadBalancing` and `ManageWaf`; `elasticloadbalancing.amazonaws.com` added to the service-linked role statement; `/edge/*` added to the SSM statement |
+| network | `enable_dns = true` (for `acm:*`); `enable_s3 = true` (ALB access-log bucket, named `*-network`); `extra_policy_json` with `elasticloadbalancing:*`, `wafv2:*`, the ELB service-linked role and SSM `/edge/*`; add `LbcTargetRegistrationDevelopment` / `…Production` to `manage_named_roles` | Not in the shared module: a network-only inline policy `EdgeIngressAccess` in [member-accounts/network/iam-supplemental.tf](../member-accounts/network/iam-supplemental.tf) (load balancers, WAF, the ELB service-linked role, SSM `/edge/*`) |
 | development | none (the LBC role is created by the eks module, which `enable_eks` already covers) | none |
 | production | none for now | none |
 
-Sizes after step 1, checked by the size tests: network's boundary is
-5,872 of 6,144 characters; the shared deploy policy is 9,637 of 10,240
-(new `modules/github-oidc-roles/tests/size.tftest.hcl`).
+IAM caps **all** of a role's inline policies at 10,240 characters
+**combined**. The first version of step 1 (#430) put these statements in the
+shared deploy policy, which pushed security (shared policy + its own
+`SSOIdentityCenterAccess`) over the limit. They now live in network only.
+Sizes, checked by the size tests: network's boundary 5,872 of 6,144; the
+shared deploy policy ~8,076, held to a budget of 8,740 so per-account
+policies fit; network's total 9,254 and security's ~9,414, both of 10,240.
 
 Why `extra_policy_json` and not a new toggle: the boundary size test
 (everything switched on) is at 6,059 of 6,144 characters, and a new toggle
