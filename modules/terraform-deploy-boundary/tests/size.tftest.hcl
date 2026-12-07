@@ -54,3 +54,67 @@ run "development_boundary_fits_iam_limit" {
     error_message = "TerraformDeployPermissionsBoundary is over IAM's 6,144-character limit for development."
   }
 }
+
+# Network: fewer toggles than development, but the only account with
+# extra_policy_json and four named roles. 5,872 characters when added for
+# the edge ALB (272 to spare). The JSON below mirrors
+# data.aws_iam_policy_document.edge_ingress_boundary in
+# member-accounts/network/main.tf; keep the two in step.
+run "network_boundary_fits_iam_limit" {
+  command = plan
+
+  variables {
+    account_name          = "network"
+    management_account_id = "145678291484"
+    state_bucket_name     = "james-terraform-state-2026"
+    state_key_prefix      = "network"
+    role_name             = "TerraformDeploy"
+    enable_vpc_networking = true
+    enable_ram_sharing    = true
+    enable_dns            = true
+    enable_s3             = true
+    manage_named_roles = [
+      "TgwSpokeWiringProduction",
+      "TgwSpokeWiringDevelopment",
+      "LbcTargetRegistrationProduction",
+      "LbcTargetRegistrationDevelopment",
+    ]
+    extra_policy_json = jsonencode({
+      Version = "2012-10-17"
+      Statement = [
+        {
+          Sid      = "EdgeLoadBalancingAndWaf"
+          Effect   = "Allow"
+          Action   = ["elasticloadbalancing:*", "wafv2:*"]
+          Resource = "*"
+        },
+        {
+          Sid       = "ElbServiceLinkedRole"
+          Effect    = "Allow"
+          Action    = "iam:CreateServiceLinkedRole"
+          Resource  = "*"
+          Condition = { StringEquals = { "iam:AWSServiceName" = "elasticloadbalancing.amazonaws.com" } }
+        },
+        {
+          Sid    = "EdgeSsmParameters"
+          Effect = "Allow"
+          Action = [
+            "ssm:GetParameter",
+            "ssm:GetParameters",
+            "ssm:PutParameter",
+            "ssm:DeleteParameter",
+            "ssm:AddTagsToResource",
+            "ssm:RemoveTagsFromResource",
+            "ssm:ListTagsForResource",
+          ]
+          Resource = "arn:aws:ssm:eu-west-2:111111111111:parameter/edge/*"
+        },
+      ]
+    })
+  }
+
+  assert {
+    condition     = length(replace(data.aws_iam_policy_document.terraform_deploy_boundary.minified_json, "/\\s/", "")) <= 6144
+    error_message = "TerraformDeployPermissionsBoundary is over IAM's 6,144-character limit for network."
+  }
+}

@@ -127,14 +127,74 @@ module "terraform_deploy_boundary" {
   enable_vpc_networking = true
   enable_ram_sharing    = true
 
-  # Lists the spoke-wiring roles (created below via
-  # modules/tgw-spoke-wiring-role) by name, so the permissions boundary
-  # only allows managing these exact roles (identified by their Amazon
-  # Resource Names, or ARNs) and nothing else.
+  # Central ingress (docs/central-ingress-design.md):
+  #   enable_dns — acm:* for the edge ALB's certificate (route53:* comes
+  #                with it; this account has no hosted zones).
+  #   enable_s3  — the ALB access-log bucket (*-network).
+  #   extra_policy_json — load balancers and WAF, which no other account
+  #                needs (see data.aws_iam_policy_document.edge_ingress_boundary).
+  enable_dns        = true
+  enable_s3         = true
+  extra_policy_json = data.aws_iam_policy_document.edge_ingress_boundary.json
+
+  # Lists the roles this account manages by exact name, so the permissions
+  # boundary only allows managing these exact roles (identified by their
+  # Amazon Resource Names, or ARNs) and nothing else:
+  #   TgwSpokeWiring*         — modules/tgw-spoke-wiring-role, below.
+  #   LbcTargetRegistration*  — assumed by each spoke's AWS Load Balancer
+  #                             Controller to register its gateway pods into
+  #                             that spoke's edge target group.
   manage_named_roles = [
     "TgwSpokeWiringProduction",
     "TgwSpokeWiringDevelopment",
+    "LbcTargetRegistrationProduction",
+    "LbcTargetRegistrationDevelopment",
   ]
+}
+
+# Boundary additions only this account needs, for the edge ALB and its WAF.
+# Passed in through extra_policy_json rather than a new boundary toggle:
+# the shared module's size test (every toggle on) has only ~85 characters
+# left, and no other account will ever run an internet-facing load
+# balancer in this design.
+data "aws_iam_policy_document" "edge_ingress_boundary" {
+  statement {
+    sid       = "EdgeLoadBalancingAndWaf"
+    effect    = "Allow"
+    actions   = ["elasticloadbalancing:*", "wafv2:*"]
+    resources = ["*"]
+  }
+
+  # AWSServiceRoleForElasticLoadBalancing, created by AWS the first time a
+  # load balancer is launched in the account.
+  statement {
+    sid       = "ElbServiceLinkedRole"
+    effect    = "Allow"
+    actions   = ["iam:CreateServiceLinkedRole"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "iam:AWSServiceName"
+      values   = ["elasticloadbalancing.amazonaws.com"]
+    }
+  }
+
+  # The edge ALB's DNS name and zone ID, published for the spokes to read
+  # (same one-way handoff as /transit-gateway/*).
+  statement {
+    sid    = "EdgeSsmParameters"
+    effect = "Allow"
+    actions = [
+      "ssm:GetParameter",
+      "ssm:GetParameters",
+      "ssm:PutParameter",
+      "ssm:DeleteParameter",
+      "ssm:AddTagsToResource",
+      "ssm:RemoveTagsFromResource",
+      "ssm:ListTagsForResource",
+    ]
+    resources = ["arn:aws:ssm:eu-west-2:${nonsensitive(data.aws_ssm_parameter.network_account_id.value)}:parameter/edge/*"]
+  }
 }
 
 module "github-oidc-roles" {
