@@ -47,3 +47,19 @@ variable "networking_enabled" {
   type        = bool
   default     = true
 }
+
+variable "root_domain" {
+  description = "The platform's root domain, registered in Route53 in this account, e.g. platformprojectsolutions.com."
+  type        = string
+}
+
+variable "preview_zone_name_servers" {
+  description = "The 4 nameservers of development's preview.<root_domain> zone (development's preview_zone_name_servers output). Empty skips the delegation record, for the first apply before development's zone exists."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = length(var.preview_zone_name_servers) == 0 || length(var.preview_zone_name_servers) == 4
+    error_message = "A Route53 hosted zone has exactly 4 nameservers. Copy all 4 from development's preview_zone_name_servers output."
+  }
+}

@@ -147,6 +147,10 @@ module "terraform_deploy_boundary" {
   # module.prod_purpose_subnets below.
   enable_vpc_networking = true
 
+  # aws_route53_record.preview_delegation below. Changes this account's
+  # boundary, so it needs the break-glass apply before CI can create it.
+  enable_dns = true
+
   extra_assumable_role_arns = local.extra_assumable_role_arns
 }
 
@@ -364,4 +368,40 @@ module "prod_purpose_subnets" {
   # As with the route above, this module's own to_tgw routes can't
   # target the TGW until the attachment exists.
   depends_on = [module.tgw_attachment]
+}
+
+# ========================================================================
+# ROOT DOMAIN DNS — <root_domain>
+#
+# The domain was registered by hand in the Route53 console in this
+# account, which also created its hosted zone. Both stay outside
+# Terraform: a registration can't be destroyed and recreated, and
+# looking the zone up (rather than importing it) means nothing here can
+# ever delete it.
+#
+# Not behind networking_enabled: DNS has to keep working while the VPC
+# is torn down.
+# ========================================================================
+data "aws_route53_zone" "root" {
+  name         = var.root_domain
+  private_zone = false
+}
+
+# Hands preview.<root_domain> to development's hosted zone. Only an NS
+# record lives here: every preview host record is in development's zone,
+# so development never needs any access to this account.
+#
+# Created once preview_zone_name_servers is filled in (from development's
+# preview_zone_name_servers output), which is why development is applied
+# first.
+resource "aws_route53_record" "preview_delegation" {
+  count = length(var.preview_zone_name_servers) > 0 ? 1 : 0
+
+  zone_id = data.aws_route53_zone.root.zone_id
+  name    = "preview.${var.root_domain}"
+  type    = "NS"
+  # 1 hour rather than Route53's 2-day NS default, so a wrong nameserver
+  # list is fixable within the hour. Raise once it has been stable a while.
+  ttl     = 3600
+  records = var.preview_zone_name_servers
 }

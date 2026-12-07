@@ -716,6 +716,22 @@ data "aws_iam_policy_document" "terraform_deploy_boundary" {
     }
   }
 
+  # Ceiling for modules/github-oidc-roles' ReadDns, CreateDns, ManageDns
+  # and ManageCertificates statements, which hold the exact action lists:
+  # public hosted zones, their records, and ACM certificates validated
+  # through them. route53:*/acm:* for the same 6,144-character reason as
+  # ManageAppS3Buckets. route53:* does not include domain registration
+  # (that's route53domains:*).
+  dynamic "statement" {
+    for_each = var.enable_dns ? [1] : []
+    content {
+      sid       = "ManageDns"
+      effect    = "Allow"
+      actions   = ["route53:*", "acm:*"]
+      resources = ["*"]
+    }
+  }
+
   # Roles this account manages by exact, known name — e.g. network's two
   # spoke-wiring roles (modules/tgw-spoke-wiring-role). Unlike the flow-log
   # role above, these have fixed names chosen by whatever calls this

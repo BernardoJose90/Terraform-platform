@@ -177,6 +177,11 @@ module "terraform_deploy_boundary" {
   # boundary) before CI can create the instance.
   enable_rds = true
 
+  # aws_route53_zone.preview and aws_acm_certificate.preview_wildcard
+  # below. Changes this account's boundary, so it needs the break-glass
+  # apply before CI can create them.
+  enable_dns = true
+
   extra_assumable_role_arns = local.extra_assumable_role_arns
 }
 
@@ -710,6 +715,41 @@ module "external_secrets_pod_identity" {
   depends_on = [module.eks]
 }
 
+# ExternalDNS: creates/deletes the preview.<domain> record for each
+# preview environment's Ingress host. Write access is scoped to the one
+# preview zone, so it can never touch production's root zone (which lives
+# in another account anyway). namespace/service_account must match the
+# ExternalDNS Helm release in Platform-Gitops (platform/external-dns).
+module "external_dns_pod_identity" {
+  count = var.networking_enabled && var.eks_enabled ? 1 : 0
+
+  source = "../../modules/app-pod-identity"
+
+  name            = "external-dns-pod-identity"
+  cluster_name    = module.eks[0].cluster_name
+  namespace       = "external-dns"
+  service_account = "external-dns"
+
+  policy_statements = [
+    {
+      sid       = "ChangePreviewRecords"
+      actions   = ["route53:ChangeResourceRecordSets", "route53:ListResourceRecordSets", "route53:ListTagsForResources"]
+      resources = [aws_route53_zone.preview.arn]
+    },
+    {
+      # No resource-level scoping on these. domainFilters in the Helm
+      # values keeps ExternalDNS itself to the preview zone.
+      sid       = "FindZones"
+      actions   = ["route53:ListHostedZones"]
+      resources = ["*"]
+    },
+  ]
+
+  tags = var.tags
+
+  depends_on = [module.eks]
+}
+
 # Uploaded workbooks and generated PDFs. No expiration: the app's database
 # points at these objects, so expiring them would leave broken documents.
 # force_destroy stays true — this is development, and pausing the cluster
@@ -766,4 +806,74 @@ module "rds_event_network_hub" {
   tags = var.tags
 
   depends_on = [module.eks]
+}
+
+# ========================================================================
+# PREVIEW DNS — preview.<root_domain>
+#
+# The root domain is registered in Route53 in the production account,
+# whose hosted zone delegates preview.<root_domain> to this zone with an
+# NS record (aws_route53_record.preview_delegation in
+# member-accounts/production/main.tf). Every
+# preview environment gets <name>.preview.<root_domain>, created by
+# ExternalDNS (module.external_dns_pod_identity above).
+#
+# Deliberately NOT behind networking_enabled/eks_enabled: pausing the
+# cluster must not delete this zone. A recreated zone gets 4 new
+# nameservers, which silently breaks production's delegation record
+# until it's updated by hand. prevent_destroy guards the same thing.
+# Costs $0.50/month whether or not anything is running.
+# ========================================================================
+resource "aws_route53_zone" "preview" {
+  # checkov:skip=CKV2_AWS_38:No DNSSEC on a preview-only subzone. It needs a KMS key in us-east-1 and a DS record in production's zone, for short-lived non-production hostnames.
+  # checkov:skip=CKV2_AWS_39:No query logging on a preview-only subzone. It needs a CloudWatch log group in us-east-1, and the queries are for short-lived non-production hostnames.
+  name    = "preview.${var.root_domain}"
+  comment = "Preview environments. Delegated from ${var.root_domain} in the production account."
+  tags    = var.tags
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+# One wildcard certificate for every preview host (pr-1.preview...,
+# pr-2.preview...). Attached to the load balancer through the Ingress
+# annotation alb.ingress.kubernetes.io/certificate-arn. Free.
+resource "aws_acm_certificate" "preview_wildcard" {
+  # checkov:skip=CKV2_AWS_71:Wildcard on purpose. Preview hostnames are created per pull request, and only the preview subdomain is covered, not the root domain.
+  domain_name       = "*.preview.${var.root_domain}"
+  validation_method = "DNS"
+  tags              = var.tags
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+# ACM's proof-of-ownership CNAME, written into the zone above. ACM issues
+# the certificate (and renews it automatically) once this resolves
+# publicly, which needs production's delegation record in place.
+#
+# There's no aws_acm_certificate_validation waiter on purpose: on the
+# very first apply the delegation doesn't exist yet (production is
+# applied after this account), and the waiter would block the apply for
+# up to 75 minutes and then fail. Check issuance with:
+#   aws acm describe-certificate --certificate-arn <preview_certificate_arn> \
+#     --query Certificate.Status
+#
+# ACM only retries validation for 72 hours. If production's delegation
+# isn't applied within that window the status becomes VALIDATION_TIMED_OUT
+# and the certificate has to be recreated:
+#   terraform apply -replace=aws_acm_certificate.preview_wildcard
+resource "aws_route53_record" "preview_cert_validation" {
+  for_each = {
+    for o in aws_acm_certificate.preview_wildcard.domain_validation_options :
+    o.domain_name => o
+  }
+
+  zone_id = aws_route53_zone.preview.zone_id
+  name    = each.value.resource_record_name
+  type    = each.value.resource_record_type
+  records = [each.value.resource_record_value]
+  ttl     = 300
 }

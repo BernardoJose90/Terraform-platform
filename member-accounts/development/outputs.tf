@@ -51,3 +51,13 @@ output "event_network_hub_bucket" {
   description = "event-network-hub's S3 bucket name — the chart's storage.bucket. Null when networking_enabled = false or eks_enabled = false."
   value       = one(module.s3_event_network_hub[*].bucket_id)
 }
+
+output "preview_zone_name_servers" {
+  description = "The preview.<root_domain> zone's 4 nameservers. Copy these into preview_zone_name_servers in member-accounts/production/terraform.tfvars, which creates the delegation record in the root zone."
+  value       = aws_route53_zone.preview.name_servers
+}
+
+output "preview_certificate_arn" {
+  description = "Wildcard *.preview.<root_domain> ACM certificate, for the alb.ingress.kubernetes.io/certificate-arn Ingress annotation. Issued once production's delegation record is in place."
+  value       = aws_acm_certificate.preview_wildcard.arn
+}

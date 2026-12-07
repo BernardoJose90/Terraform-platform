@@ -12,3 +12,7 @@ tgw_attachment_enabled = true
 
 eks_endpoint_public_access_cidrs = ["187.40.35.213/32"]
 eks_enabled                      = false
+
+# Registered in Route53 in the production account. This account hosts
+# preview.<root_domain> (aws_route53_zone.preview in main.tf).
+root_domain = "platformprojectsolutions.com"

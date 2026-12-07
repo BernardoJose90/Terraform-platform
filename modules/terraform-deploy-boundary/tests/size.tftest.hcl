@@ -1,7 +1,8 @@
 # IAM caps a managed policy at 6,144 characters (whitespace excluded), and
 # this boundary is close to it: development, the account with the most
-# toggles on, was 5,922 after enable_rds was added. Going over fails only
-# at apply time, and this boundary is applied through break-glass, so
+# toggles on, was 5,922 after enable_rds was added and 6,059 after
+# enable_dns (85 to spare). Going over fails only at apply time, and this
+# boundary is applied through break-glass, so
 # catch it here instead.
 #
 # Uses the real aws provider with fake credentials: aws_iam_policy_document
@@ -44,6 +45,7 @@ run "development_boundary_fits_iam_limit" {
     enable_eks                = true
     enable_s3                 = true
     enable_rds                = true
+    enable_dns                = true
     extra_assumable_role_arns = ["arn:aws:iam::111111111111:role/TgwSpokeWiringDevelopment"]
   }
 

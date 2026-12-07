@@ -112,3 +112,8 @@ variable "eks_endpoint_public_access_cidrs" {
   type        = list(string)
   default     = []
 }
+
+variable "root_domain" {
+  description = "The platform's root domain, registered in Route53 in the production account, e.g. platformprojectsolutions.com. This account hosts preview.<root_domain>."
+  type        = string
+}
