@@ -1,6 +1,11 @@
 # Design: central ingress through the network account ("Option C")
 
-Status: **proposed** (2026-12-07). Nothing here is built yet.
+Status: **in progress**. Step 1 (permissions) is on branch
+`feat/edge-ingress-permissions`. Nothing else is built yet.
+
+Revised 2026-12-07: the certificate validation records are now copied by
+hand into tfvars instead of read from SSM (see D4), so nothing costs money
+until step 4.
 
 ## 1. Goal
 
@@ -77,10 +82,13 @@ These were checked against the current code:
 - **Development and production stay isolated from each other.** The blackhole
   routes between the spokes are untouched. The ALB in network can reach both
   spokes, but they still can't reach each other.
-- **There's already a one-way handoff pattern.** Network publishes IDs to SSM,
-  and each spoke reads them through its `TgwSpoke…` role. This design reuses
-  it for the DNS and certificate handoff (section 5.4), so network never needs
-  access into the spokes.
+- **There are already two one-way handoff patterns.** Network publishes IDs to
+  SSM, and each spoke reads them through its `TgwSpoke…` role. That only
+  works while networking is switched on, so it's used for the ALB's address,
+  which is only needed then. The other pattern, copying a value by hand into
+  tfvars (as the preview nameservers were in #428), is used for the
+  certificate validation records, which never change. Either way, network
+  never needs access into the spokes.
 - **Cross-account target registration is supported.** AWS Load Balancer
   Controller **v2.12+** has `iamRoleArnToAssume` on `TargetGroupBinding`. The
   controller in development assumes a role in network and registers pod IPs
@@ -94,7 +102,7 @@ These were checked against the current code:
 | D1 | Where does the ALB live? | **Existing public subnets of the egress VPC** (it becomes an "edge VPC": ingress + egress) | A separate ingress VPC plus its own TGW attachment | Routes already exist, and no extra ~$36/month attachment. Plenty of real organisations combine ingress and egress in one edge VPC. You can split it out later. |
 | D2 | How does traffic reach the apps? | **Edge ALB → one target group per environment → in-cluster gateway (Envoy Gateway, Gateway API)** | A target group and listener rule per app in network | Previews are created and deleted per PR, and network Terraform can't keep up with that. A gateway keeps network static. Gateway API is the Kubernetes standard going forward (ingress-nginx is retired). |
 | D3 | How do pod IPs get into network's target group? | **Cross-account `TargetGroupBinding`** (LBC v2.12+) | An internal NLB with fixed IPs in each spoke; the edge targets those IPs | No extra load balancers (saves ~$46/month), and targets follow pods automatically. Keep the NLB as the fallback if R1 fails. |
-| D4 | How do DNS and certificate records get created? | **Network publishes them to SSM; each spoke reads them and writes records into its own zone** | Network assumes a DNS role in each spoke | One-way trust, the same direction as today's TGW wiring. Network never gets write access to the spokes. |
+| D4 | How do DNS and certificate records get created? | **Certificate validation records: network outputs them, and you copy them by hand into dev and prod tfvars (like the nameservers in #428). The ALB's address: network publishes it to SSM, and each spoke reads it.** Each spoke writes the records into its own zone. | Everything through SSM; or network assumes a DNS role in each spoke | One-way trust, the same direction as today's TGW wiring. The spokes can only read network's SSM while networking is on, and the validation records are needed before that (and never change), so a one-time copy is simpler and avoids switching production's networking on just for a DNS record. |
 | D5 | How are previews restricted to you? | **A `source-ip` condition on the ALB listener rule** (free) | A WAF IP-set rule ($1/month) | Simplest. Other IPs fall through to the default 404. |
 | D6 | Is HTTPS needed between the edge and the gateway? | **No to start**: HTTP over the private TGW | Re-encrypt (edge → gateway on TLS) | Traffic never leaves AWS's private network. Re-encrypting is a good phase-6 upgrade ("zero trust"). |
 | D7 | ExternalDNS? | **Not needed.** One wildcard alias per zone covers every app. | Keep it | With a single front door, every hostname points at the same ALB. Close Platform-Gitops #10 and remove `external_dns_pod_identity` from development later. |
@@ -106,11 +114,15 @@ These were checked against the current code:
 Boundary changes can't be applied by CI. Use `scripts/apply-boundary.sh`
 (SSO AdministratorAccess) **before** merging each PR that changes a boundary.
 
-| Account | Boundary change | Deploy role (`modules/github-oidc-roles`) |
+| Account | Boundary change | Deploy role (`modules/github-oidc-roles`, shared) |
 |---|---|---|
-| network | `enable_dns = true` (for `acm:*`); `extra_policy_json` with `elasticloadbalancing:*` and `wafv2:*`; add `LbcTargetRegistrationDevelopment` / `…Production` to `manage_named_roles` | Add `ManageLoadBalancing` and `ManageWaf` statements (the inline policy has ~2,200 characters to spare) |
+| network | `enable_dns = true` (for `acm:*`); `enable_s3 = true` (ALB access-log bucket, named `*-network`); `extra_policy_json` with `elasticloadbalancing:*`, `wafv2:*`, the ELB service-linked role and SSM `/edge/*`; add `LbcTargetRegistrationDevelopment` / `…Production` to `manage_named_roles` | New statements `ReadLoadBalancingAndWaf`, `ManageLoadBalancing` and `ManageWaf`; `elasticloadbalancing.amazonaws.com` added to the service-linked role statement; `/edge/*` added to the SSM statement |
 | development | none (the LBC role is created by the eks module, which `enable_eks` already covers) | none |
 | production | none for now | none |
+
+Sizes after step 1, checked by the size tests: network's boundary is
+5,872 of 6,144 characters; the shared deploy policy is 9,637 of 10,240
+(new `modules/github-oidc-roles/tests/size.tftest.hcl`).
 
 Why `extra_policy_json` and not a new toggle: the boundary size test
 (everything switched on) is at 6,059 of 6,144 characters, and a new toggle
@@ -125,10 +137,12 @@ All of this is gated on `networking_enabled`, except the certificate.
    `*.<domain>` and `*.preview.<domain>`, with DNS validation. It stays when
    networking is switched off, so it's excluded from teardown like
    development's preview certificate (R6).
-2. **SSM parameters** for the spokes: `/edge/cert-validation/root` (name and
-   value of the CNAME for `<domain>` and `*.<domain>`, which share one),
-   `/edge/cert-validation/preview`, `/edge/alb-dns-name` and `/edge/alb-zone-id`.
-   Add their ARNs to each spoke wiring role's `ssm_parameter_arns`.
+2. **Outputs** for the validation records: the CNAME for `<domain>` and
+   `*.<domain>` (they share one), and the one for `*.preview.<domain>`. You
+   copy these into production's and development's tfvars.
+   **SSM parameters** `/edge/alb-dns-name` and `/edge/alb-zone-id` (with the
+   ALB, step 4). Add their ARNs to each spoke wiring role's
+   `ssm_parameter_arns`.
 3. **ALB** `edge-alb`: internet-facing, in the egress public subnets,
    `drop_invalid_header_fields = true`, deletion protection on, and access
    logs to an S3 bucket (Checkov will ask for these).
@@ -149,9 +163,11 @@ All of this is gated on `networking_enabled`, except the certificate.
 
 ### 5.3 Development and production (Terraform)
 
-1. Read the new SSM parameters through the existing `aws.network` provider.
-2. **Validation CNAME**: production writes the root one into the root zone;
-   development writes the preview one into the preview zone.
+1. **Validation CNAME**, from a tfvar (copied from network's output):
+   production writes the root one into the root zone; development writes the
+   preview one into the preview zone. No networking needed.
+2. Read `/edge/alb-*` through the existing `aws.network` provider (networking
+   on).
 3. **Alias records** (after the ALB exists): production writes `<domain>` and
    `*.<domain>`; development writes `*.preview.<domain>`, all pointing at
    `edge-alb`. (`*.<domain>` doesn't capture `preview`, because the NS
@@ -180,14 +196,15 @@ All of this is gated on `networking_enabled`, except the certificate.
 Each step is a small PR. Steps that touch boundaries need
 `apply-boundary.sh` first.
 
+Steps 1–3 cost nothing and need nothing switched on. Money starts at step 4.
+
 | Step | Where | What | Done when |
 |---|---|---|---|
-| 0 | tfvars | Turn `networking_enabled` on (network first, then development) and `eks_enabled` on in development | The TGW status parameter says wired; the cluster is up |
-| 1 | network | Boundary + deploy-role permissions (5.1) | Boundary v-next applied; the plan shows only the policy change |
-| 2 | network | Certificate + SSM parameters + wiring-role parameter ARNs | Certificate `PENDING_VALIDATION`; parameters visible. **The 72-hour validation clock starts here.** |
-| 3 | dev + prod | Validation CNAMEs (5.3 #2), within 72 hours of step 2 | Certificate `ISSUED` |
-| 4 | network | ALB, security group, listeners, target groups, WAF, registration roles | ALB active; target groups empty (unhealthy is expected) |
-| 5 | development | Alias record `*.preview`, security group rule, LBC pod identity | `dig test.preview.<domain>` returns the ALB's IPs |
+| 1 | network | Boundary + deploy-role permissions (5.1). Run `scripts/apply-boundary.sh network` before merging. | Boundary applied; the plan shows only the policy changes |
+| 2 | network | Certificate + validation-record outputs | Certificate `PENDING_VALIDATION`. **The 72-hour validation clock starts here.** |
+| 3 | dev + prod | Copy the outputs into tfvars; each account writes its validation CNAME (5.3 #1). Same day as step 2. | Certificate `ISSUED` |
+| 4 | tfvars, then network | Turn `networking_enabled` on (network first, then development) and `eks_enabled` on in development. Then: ALB, security group, listeners, target groups, WAF, registration roles, `/edge/alb-*` SSM parameters + wiring-role ARNs | ALB active; target groups empty (unhealthy is expected) |
+| 5 | development | Alias record `*.preview` (from SSM), security group rule, LBC pod identity | `dig test.preview.<domain>` returns the ALB's IPs |
 | 6 | Gitops (dev) | LBC + Envoy Gateway + TargetGroupBinding + a test app with an HTTPRoute for `test.preview.<domain>` | `dev-gateway` targets are **healthy**, and `https://test.preview.<domain>` loads from your IP and returns 404 from anywhere else |
 | 7 | Gitops (dev) | Per-PR previews: an ApplicationSet with the PR generator, rendering an HTTPRoute per PR | Opening a PR gives a working URL; closing it removes it |
 | 8 | production | EKS cluster (doesn't exist yet), then steps 5–6 for production | `https://platformprojectsolutions.com` serves the app |
@@ -199,7 +216,7 @@ Each step is a small PR. Steps that touch boundaries need
 |---|---|---|
 | R1 | **Registering IPs that live outside the target group's VPC.** AWS requires `AvailabilityZone = all` for those targets. I haven't confirmed that the LBC sets this for cross-account bindings. | Step 6 is the proof. If it fails, use the D3 alternative (an internal NLB with fixed IPs per spoke; the edge targets those). |
 | R2 | Production now depends on the network account and the TGW being up. | That's the accepted trade-off of a central front door. The `networking_enabled` ordering rule already covers teardown. Add CloudWatch alarms on `UnHealthyHostCount` and ALB 5xx. |
-| R3 | The 72-hour certificate validation window between steps 2 and 3. | Do steps 2 and 3 on the same day. If you miss it: `terraform apply -replace=aws_acm_certificate.edge`. |
+| R3 | The 72-hour certificate validation window between steps 2 and 3. | Do steps 2 and 3 on the same day. If you miss it: `terraform apply -replace=aws_acm_certificate.edge` (the new certificate gets new validation records to copy). |
 | R4 | An HTTPS listener can't use an unissued certificate. | That's why the certificate (step 2) and the ALB (step 4) are separate network applies. |
 | R5 | Checkov findings on the new ALB, WAF and S3 log bucket. | Build them to pass (logging, drop invalid headers, WAF attached); no skips expected. |
 | R6 | Teardown: the ALB, WAF and target groups are gated on `networking_enabled`; the certificate is not. | Add the certificate to the network exclusions in `deploy-teardown.yaml` and `scripts/teardown.sh`, as done for development. |
