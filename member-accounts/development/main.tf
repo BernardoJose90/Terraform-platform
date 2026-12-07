@@ -811,12 +811,12 @@ module "rds_event_network_hub" {
 # ========================================================================
 # PREVIEW DNS — preview.<root_domain>
 #
-# The root domain is registered in Route53 in the production account,
-# whose hosted zone delegates preview.<root_domain> to this zone with an
-# NS record (aws_route53_record.preview_delegation in
-# member-accounts/production/main.tf). Every
-# preview environment gets <name>.preview.<root_domain>, created by
-# ExternalDNS (module.external_dns_pod_identity above).
+# The root domain's zone is in the production account, and it delegates
+# preview.<root_domain> to this zone with an NS record
+# (aws_route53_record.preview_delegation in
+# member-accounts/production/main.tf). Every preview environment gets
+# <name>.preview.<root_domain>, created by ExternalDNS
+# (module.external_dns_pod_identity above).
 #
 # Deliberately NOT behind networking_enabled/eks_enabled: pausing the
 # cluster must not delete this zone. A recreated zone gets 4 new

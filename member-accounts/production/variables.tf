@@ -49,7 +49,7 @@ variable "networking_enabled" {
 }
 
 variable "root_domain" {
-  description = "The platform's root domain, registered in Route53 in this account, e.g. platformprojectsolutions.com."
+  description = "The platform's root domain, e.g. platformprojectsolutions.com. aws_route53_zone.root in this account is its authoritative zone."
   type        = string
 }
 

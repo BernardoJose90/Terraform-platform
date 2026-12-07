@@ -373,18 +373,31 @@ module "prod_purpose_subnets" {
 # ========================================================================
 # ROOT DOMAIN DNS — <root_domain>
 #
-# The domain was registered by hand in the Route53 console in this
-# account, which also created its hosted zone. Both stay outside
-# Terraform: a registration can't be destroyed and recreated, and
-# looking the zone up (rather than importing it) means nothing here can
-# ever delete it.
+# The authoritative zone for the whole domain. The domain's registration
+# (bought by hand in the Route53 console, outside Terraform) points its
+# nameservers at this zone: copy the root_zone_name_servers output into
+# Route53 > Registered domains > <domain> > Edit name servers, once.
 #
-# Not behind networking_enabled: DNS has to keep working while the VPC
-# is torn down.
+# The registration was bought in the management account, which also
+# auto-created a zone there. That zone isn't used once the registration
+# points here, and is deleted by hand. The registration itself moves to
+# this account with "Transfer to another AWS account" when AWS allows it.
+# Neither the registration nor that zone is managed by Terraform.
+#
+# Not behind networking_enabled, and prevent_destroy: a recreated zone
+# gets 4 new nameservers, and the domain would stop resolving until the
+# registration is updated by hand.
 # ========================================================================
-data "aws_route53_zone" "root" {
-  name         = var.root_domain
-  private_zone = false
+resource "aws_route53_zone" "root" {
+  # checkov:skip=CKV2_AWS_38:DNSSEC not enabled yet. It needs a KMS key in us-east-1 and a DS record at the registrar; planned once production serves real traffic.
+  # checkov:skip=CKV2_AWS_39:No query logging yet. It needs a CloudWatch log group in us-east-1; planned with DNSSEC once production serves real traffic.
+  name    = var.root_domain
+  comment = "Root zone for ${var.root_domain}. Delegates preview.${var.root_domain} to the development account."
+  tags    = var.tags
+
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 # Hands preview.<root_domain> to development's hosted zone. Only an NS
@@ -397,7 +410,7 @@ data "aws_route53_zone" "root" {
 resource "aws_route53_record" "preview_delegation" {
   count = length(var.preview_zone_name_servers) > 0 ? 1 : 0
 
-  zone_id = data.aws_route53_zone.root.zone_id
+  zone_id = aws_route53_zone.root.zone_id
   name    = "preview.${var.root_domain}"
   type    = "NS"
   # 1 hour rather than Route53's 2-day NS default, so a wrong nameserver
