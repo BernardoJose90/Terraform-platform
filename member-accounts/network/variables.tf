@@ -79,3 +79,8 @@ variable "networking_enabled" {
   type        = bool
   default     = true
 }
+
+variable "root_domain" {
+  description = "The platform's root domain, e.g. platformprojectsolutions.com. Its root zone is in the production account and preview.<root_domain> is in development; this account holds the edge ALB's certificate for both."
+  type        = string
+}

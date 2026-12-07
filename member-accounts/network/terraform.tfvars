@@ -10,3 +10,7 @@ public_subnets  = ["10.10.50.0/24", "10.10.60.0/24"]
 
 prod_cidr = "10.20.0.0/16"
 dev_cidr  = "10.30.0.0/16"
+
+# Root zone is in production, preview.<root_domain> in development. This
+# account holds the edge ALB's certificate for both (edge.tf).
+root_domain = "platformprojectsolutions.com"

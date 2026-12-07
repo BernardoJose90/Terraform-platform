@@ -22,3 +22,13 @@ output "egress_vpc_cidr" {
   description = "The egress VPC's IP address range (CIDR block). This is null (empty) when networking_enabled = false."
   value       = one(module.egress_vpc[*].vpc_cidr)
 }
+
+output "edge_certificate_arn" {
+  description = "ARN of the edge ALB's certificate (<root_domain>, *.<root_domain>, *.preview.<root_domain>)."
+  value       = aws_acm_certificate.edge.arn
+}
+
+output "edge_certificate_validation_records" {
+  description = "The two CNAME records that prove domain ownership for the edge certificate. Copy root into production's terraform.tfvars as edge_cert_validation_root, and preview into development's as edge_cert_validation_preview, within 72 hours of the certificate being created."
+  value       = local.edge_cert_validation
+}
