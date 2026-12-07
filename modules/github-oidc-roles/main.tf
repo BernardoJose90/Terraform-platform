@@ -307,7 +307,11 @@ data "aws_iam_policy_document" "permissions" {
       "arn:aws:ssm:eu-west-2:${data.aws_caller_identity.read_current_account.account_id}:parameter/transit-gateway/*",
       # App runtime config (e.g. a database hostname) that External Secrets
       # Operator syncs into the cluster. Current account only.
-      "arn:aws:ssm:eu-west-2:${data.aws_caller_identity.read_current_account.account_id}:parameter/apps/*"
+      "arn:aws:ssm:eu-west-2:${data.aws_caller_identity.read_current_account.account_id}:parameter/apps/*",
+      # Network's edge load balancer details (DNS name, zone ID) that the
+      # spoke accounts read to point their DNS at it. Current account only;
+      # only network's boundary allows this path.
+      "arn:aws:ssm:eu-west-2:${data.aws_caller_identity.read_current_account.account_id}:parameter/edge/*"
     ]
   }
 
@@ -496,6 +500,10 @@ data "aws_iam_policy_document" "permissions" {
   # rds.amazonaws.com: AWSServiceRoleForRDS, created the first time
   # modules/rds launches an instance in the account. The boundary only
   # allows it where enable_rds is true.
+  #
+  # elasticloadbalancing.amazonaws.com: AWSServiceRoleForElasticLoadBalancing,
+  # created the first time a load balancer is launched in the account
+  # (network's edge ALB). Only network's boundary allows it.
   statement {
     sid       = "EksServiceLinkedRoles"
     effect    = "Allow"
@@ -504,7 +512,7 @@ data "aws_iam_policy_document" "permissions" {
     condition {
       test     = "StringEquals"
       variable = "iam:AWSServiceName"
-      values   = ["eks.amazonaws.com", "eks-nodegroup.amazonaws.com", "spot.amazonaws.com", "rds.amazonaws.com"]
+      values   = ["eks.amazonaws.com", "eks-nodegroup.amazonaws.com", "spot.amazonaws.com", "rds.amazonaws.com", "elasticloadbalancing.amazonaws.com"]
     }
   }
 
@@ -728,6 +736,81 @@ data "aws_iam_policy_document" "permissions" {
       "acm:RemoveTagsFromCertificate",
     ]
     resources = ["arn:aws:acm:eu-west-2:${data.aws_caller_identity.read_current_account.account_id}:certificate/*"]
+  }
+
+  # Central ingress (docs/central-ingress-design.md): the internet-facing
+  # edge ALB in the network account, its listeners, rules and target
+  # groups, and the WAF web ACL in front of it. Granted to every account
+  # like the rest of this policy; only network's boundary allows any of it.
+  #
+  # Reads are wildcards for the same reason as ReadDns. "*" because
+  # elasticloadbalancing:Describe* and wafv2:List* have no resource-level
+  # scoping.
+  statement {
+    sid    = "ReadLoadBalancingAndWaf"
+    effect = "Allow"
+    actions = [
+      "elasticloadbalancing:Describe*",
+      "wafv2:Get*",
+      "wafv2:List*",
+      "wafv2:Describe*",
+      "wafv2:CheckCapacity",
+    ]
+    resources = ["*"]
+  }
+
+  # Load balancers, listeners, rules and target groups all live under this
+  # account's eu-west-2 elasticloadbalancing ARNs, creation included. No
+  # Register/DeregisterTargets: targets are registered by the Load Balancer
+  # Controller in each spoke through its own cross-account role, never by
+  # Terraform. SetWebAcl is what wafv2:AssociateWebACL needs on the ALB.
+  statement {
+    sid    = "ManageLoadBalancing"
+    effect = "Allow"
+    actions = [
+      "elasticloadbalancing:CreateLoadBalancer",
+      "elasticloadbalancing:DeleteLoadBalancer",
+      "elasticloadbalancing:ModifyLoadBalancerAttributes",
+      "elasticloadbalancing:SetSecurityGroups",
+      "elasticloadbalancing:SetSubnets",
+      "elasticloadbalancing:SetIpAddressType",
+      "elasticloadbalancing:CreateTargetGroup",
+      "elasticloadbalancing:DeleteTargetGroup",
+      "elasticloadbalancing:ModifyTargetGroup",
+      "elasticloadbalancing:ModifyTargetGroupAttributes",
+      "elasticloadbalancing:CreateListener",
+      "elasticloadbalancing:DeleteListener",
+      "elasticloadbalancing:ModifyListener",
+      "elasticloadbalancing:ModifyListenerAttributes",
+      "elasticloadbalancing:AddListenerCertificates",
+      "elasticloadbalancing:RemoveListenerCertificates",
+      "elasticloadbalancing:CreateRule",
+      "elasticloadbalancing:DeleteRule",
+      "elasticloadbalancing:ModifyRule",
+      "elasticloadbalancing:SetRulePriorities",
+      "elasticloadbalancing:AddTags",
+      "elasticloadbalancing:RemoveTags",
+      "elasticloadbalancing:SetWebAcl",
+    ]
+    resources = ["arn:aws:elasticloadbalancing:eu-west-2:${data.aws_caller_identity.read_current_account.account_id}:*"]
+  }
+
+  # A web ACL that uses AWS managed rule groups is also authorised against
+  # those rule groups, which live under AWS's own ARNs rather than this
+  # account's, so this is scoped to the region instead.
+  statement {
+    sid    = "ManageWaf"
+    effect = "Allow"
+    actions = [
+      "wafv2:CreateWebACL",
+      "wafv2:UpdateWebACL",
+      "wafv2:DeleteWebACL",
+      "wafv2:AssociateWebACL",
+      "wafv2:DisassociateWebACL",
+      "wafv2:TagResource",
+      "wafv2:UntagResource",
+    ]
+    resources = ["arn:aws:wafv2:eu-west-2:*"]
   }
 
   # force_destroy = true (modules/s3's dev setting) means destroying the
