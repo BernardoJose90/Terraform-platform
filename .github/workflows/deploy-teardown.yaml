@@ -189,14 +189,15 @@ jobs:
           # that production's delegation record would no longer match. The
           # certificate, its validation record, and production's root zone
           # (also prevent_destroy) and delegation record stay with it: free
-          # or near-free, and not workload.
+          # or near-free, and not workload. So do both accounts' validation
+          # records for network's edge certificate (edge_cert_validation).
           # Keep in sync with exclude_pattern_for() in scripts/teardown.sh.
           case "${{ matrix.account }}" in
             development)
-              EXCLUDE_RE='^module\.github-oidc-roles(\.|$)|^aws_route53_zone\.preview$|^aws_acm_certificate\.preview_wildcard$|^aws_route53_record\.preview_cert_validation\['
+              EXCLUDE_RE='^module\.github-oidc-roles(\.|$)|^aws_route53_zone\.preview$|^aws_acm_certificate\.preview_wildcard$|^aws_route53_record\.preview_cert_validation\[|^aws_route53_record\.edge_cert_validation(\[|$)'
               ;;
             production)
-              EXCLUDE_RE='^module\.github-oidc-roles(\.|$)|^aws_route53_zone\.root$|^aws_route53_record\.preview_delegation(\[|$)'
+              EXCLUDE_RE='^module\.github-oidc-roles(\.|$)|^aws_route53_zone\.root$|^aws_route53_record\.preview_delegation(\[|$)|^aws_route53_record\.edge_cert_validation(\[|$)'
               ;;
             *)
               EXCLUDE_RE='^module\.github-oidc-roles(\.|$)'

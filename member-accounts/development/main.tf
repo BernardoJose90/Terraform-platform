@@ -886,3 +886,20 @@ resource "aws_route53_record" "preview_cert_validation" {
   records = [each.value.resource_record_value]
   ttl     = 300
 }
+
+# Proves to ACM that we own *.preview.<root_domain>, for the edge ALB's
+# certificate in the network account (docs/central-ingress-design.md,
+# step 3). Not the same as preview_cert_validation above, which belongs to
+# this account's own preview_wildcard certificate. Values are copied from
+# network's edge_certificate_validation_records output into tfvars (design
+# doc D4). Keep it permanently: ACM checks it again at every automatic
+# renewal.
+resource "aws_route53_record" "edge_cert_validation" {
+  count = var.edge_cert_validation_preview == null ? 0 : 1
+
+  zone_id = aws_route53_zone.preview.zone_id
+  name    = var.edge_cert_validation_preview.name
+  type    = "CNAME"
+  ttl     = 300
+  records = [var.edge_cert_validation_preview.value]
+}

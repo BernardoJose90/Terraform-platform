@@ -424,3 +424,21 @@ resource "aws_route53_record" "preview_delegation" {
   ttl     = 3600
   records = var.preview_zone_name_servers
 }
+
+# Proves to ACM that we own <root_domain> and *.<root_domain>, for the edge
+# ALB's certificate in the network account (docs/central-ingress-design.md,
+# step 3). The certificate lives in network, but the proof has to sit in the
+# zone that owns the names, which is this one. Values are copied from
+# network's edge_certificate_validation_records output into tfvars (design
+# doc D4): network can't write here, and this account can only read
+# network's SSM while networking is on. Keep it permanently: ACM checks it
+# again at every automatic renewal.
+resource "aws_route53_record" "edge_cert_validation" {
+  count = var.edge_cert_validation_root == null ? 0 : 1
+
+  zone_id = aws_route53_zone.root.zone_id
+  name    = var.edge_cert_validation_root.name
+  type    = "CNAME"
+  ttl     = 300
+  records = [var.edge_cert_validation_root.value]
+}

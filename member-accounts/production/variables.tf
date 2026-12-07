@@ -63,3 +63,17 @@ variable "preview_zone_name_servers" {
     error_message = "A Route53 hosted zone has exactly 4 nameservers. Copy all 4 from development's preview_zone_name_servers output."
   }
 }
+
+variable "edge_cert_validation_root" {
+  description = "The edge certificate's validation record for <root_domain> and *.<root_domain> (it goes in this account's root zone): network's edge_certificate_validation_records output, the \"root\" entry. null (the default) skips the record."
+  type = object({
+    name  = string
+    value = string
+  })
+  default = null
+
+  validation {
+    condition     = var.edge_cert_validation_root == null || (startswith(var.edge_cert_validation_root.name, "_") && endswith(trimsuffix(var.edge_cert_validation_root.value, "."), ".acm-validations.aws"))
+    error_message = "Copy name and value exactly from network's edge_certificate_validation_records output: the name starts with \"_\" and the value ends in acm-validations.aws."
+  }
+}
