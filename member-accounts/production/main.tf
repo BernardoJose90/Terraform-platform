@@ -395,6 +395,12 @@ resource "aws_route53_zone" "root" {
   comment = "Root zone for ${var.root_domain}. Delegates preview.${var.root_domain} to the development account."
   tags    = var.tags
 
+  # Wait for TerraformDeploy's own policy update first. When an apply both
+  # grants a new permission (module.github-oidc-roles) and uses it, nothing
+  # else orders the two, so Terraform runs them in parallel and the create
+  # is denied with the old policy. That's what failed the first DNS apply.
+  depends_on = [module.github-oidc-roles]
+
   lifecycle {
     prevent_destroy = true
   }

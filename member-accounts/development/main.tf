@@ -831,6 +831,12 @@ resource "aws_route53_zone" "preview" {
   comment = "Preview environments. Delegated from ${var.root_domain} in the production account."
   tags    = var.tags
 
+  # Wait for TerraformDeploy's own policy update first. When an apply both
+  # grants a new permission (module.github-oidc-roles) and uses it, nothing
+  # else orders the two, so Terraform runs them in parallel and the create
+  # is denied with the old policy. That's what failed the first DNS apply.
+  depends_on = [module.github-oidc-roles]
+
   lifecycle {
     prevent_destroy = true
   }
@@ -844,6 +850,9 @@ resource "aws_acm_certificate" "preview_wildcard" {
   domain_name       = "*.preview.${var.root_domain}"
   validation_method = "DNS"
   tags              = var.tags
+
+  # Same reason as aws_route53_zone.preview.
+  depends_on = [module.github-oidc-roles]
 
   lifecycle {
     create_before_destroy = true
