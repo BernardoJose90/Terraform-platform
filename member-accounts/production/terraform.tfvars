@@ -19,11 +19,11 @@ preview_zone_name_servers = [
 ]
 
 # Edge certificate validation (network account, step 3 of
-# docs/central-ingress-design.md). After network's step-2 apply, run
-#   terraform -chdir=member-accounts/network output edge_certificate_validation_records
-# (or read it in the apply log) and paste the "root" entry here,
-# uncommented, within 72 hours. Leave commented to skip the record.
-# edge_cert_validation_root = {
-#   name  = "_xxxxxxxx.platformprojectsolutions.com."
-#   value = "_yyyyyyyy.zzzzzzzz.acm-validations.aws."
-# }
+# docs/central-ingress-design.md): the "root" entry of network's
+# edge_certificate_validation_records output, for certificate
+# 49831b32-87ab-4b6c-99a3-f3d6aac97f06. If that certificate is ever
+# recreated, it gets a new record and this must be updated to match.
+edge_cert_validation_root = {
+  name  = "_4fe8b958d146799d51a8a091c83a4fa8.platformprojectsolutions.com."
+  value = "_8ecc0475902e62b0ab429df738b35580.wzccmgtwzk.acm-validations.aws."
+}
